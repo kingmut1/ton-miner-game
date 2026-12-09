@@ -1,1 +1,170 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#07111f">
+  <title>TON MINER</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #07111f;
+      color: white;
+      font-family: Arial, sans-serif;
+      padding: 20px;
+    }
+    .app { max-width: 480px; margin: auto; }
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .brand { font-size: 23px; font-weight: 900; color: #35d9c0; }
+    .profile { color: #a9b8ca; font-size: 13px; }
+    .card {
+      background: #101f31;
+      border: 1px solid #233950;
+      border-radius: 18px;
+      padding: 22px;
+      margin-top: 20px;
+      text-align: center;
+    }
+    .muted { color: #91a6bd; font-size: 13px; }
+    .balance { font-size: 38px; font-weight: bold; margin: 12px 0; }
+    .coin {
+      width: 150px;
+      height: 150px;
+      border-radius: 50%;
+      margin: 22px auto;
+      background: radial-gradient(circle, #69ffe0, #00a98d 60%, #075b58);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 64px;
+      box-shadow: 0 0 40px #00d9b455;
+      cursor: pointer;
+      user-select: none;
+      border: 5px solid #8affeb;
+    }
+    button {
+      border: 0;
+      border-radius: 12px;
+      padding: 15px;
+      width: 100%;
+      color: #06131c;
+      background: #35d9c0;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .5; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .small {
+      background: #101f31;
+      border: 1px solid #233950;
+      border-radius: 14px;
+      padding: 16px 10px;
+      text-align: center;
+    }
+    .small strong { display: block; margin-top: 8px; }
+    .notice {
+      color: #91a6bd;
+      font-size: 11px;
+      text-align: center;
+      margin-top: 20px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="brand">⛏ TON MINER</div>
+    <div class="profile" id="player">Guest Miner</div>
+  </div>
+
+  <div class="card">
+    <div class="muted">YOUR MINING BALANCE</div>
+    <div class="balance" id="balance">0 TON</div>
+    <div class="muted">Virtual game points</div>
+    <div class="coin" id="coin">💎</div>
+    <div class="muted">Tap the crystal to mine</div>
+  </div>
+
+  <div class="card">
+    <div class="muted">DAILY HARVEST</div>
+    <h2>🌱 Claim your daily reward</h2>
+    <p class="muted">Return every day to build your mining streak.</p>
+    <button id="claim">CLAIM DAILY REWARD</button>
+  </div>
+
+  <div class="grid">
+    <div class="small">🔥 Daily streak<strong id="streak">0 days</strong></div>
+    <div class="small">👥 Referrals<strong>Coming soon</strong></div>
+    <div class="small">🎯 Missions<strong>Coming soon</strong></div>
+    <div class="small">🏆 Leaderboard<strong>Coming soon</strong></div>
+  </div>
+
+  <div class="notice">
+    TON MINER points are virtual game points and currently have no cash value.
+    Your official game account and rewards will be connected to the secure server.
+  </div>
+</div>
+
+<script>
+  const tg = window.Telegram?.WebApp;
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    const user = tg.initDataUnsafe?.user;
+    if (user) {
+      document.getElementById("player").textContent =
+        user.first_name || "Miner";
+    }
+  }
+
+  let balance = 0;
+  let streak = 0;
+  let lastClaim = "";
+
+  const balanceEl = document.getElementById("balance");
+  const streakEl = document.getElementById("streak");
+  const coin = document.getElementById("coin");
+  const claim = document.getElementById("claim");
+
+  function update() {
+    balanceEl.textContent = balance.toLocaleString() + " TON";
+    streakEl.textContent = streak + " days";
+  }
+
+  coin.addEventListener("click", () => {
+    balance += 1;
+    update();
+  });
+
+  claim.addEventListener("click", () => {
+    const today = new Date().toISOString().slice(0, 10);
+
+    if (lastClaim === today) {
+      alert("You have already claimed today's reward!");
+      return;
+    }
+
+    balance += 100;
+    streak += 1;
+    lastClaim = today;
+    claim.textContent = "REWARD CLAIMED ✓";
+    claim.disabled = true;
+    update();
+  });
+</script>
+</body>
+  </html>
