@@ -1,0 +1,208 @@
+
+const corsHeaders = {
+  "Content-Type": "application/json",
+  "Access-Control-Allow-Origin": "*"
+};
+
+function response(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: corsHeaders
+  });
+}
+
+async function hmac(key, message) {
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    key,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+
+  return new Uint8Array(
+    await crypto.subtle.sign(
+      "HMAC",
+      cryptoKey,
+      new TextEncoder().encode(message)
+    )
+  );
+}
+
+function hex(bytes) {
+  return Array.from(bytes)
+    .map(b => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function verifyTelegram(initData, botToken) {
+  const params = new URLSearchParams(initData);
+  const hash = params.get("hash");
+
+  if (!hash) return null;
+
+  params.delete("hash");
+
+  const authDate = Number(params.get("auth_date"));
+  const now = Math.floor(Date.now() / 1000);
+
+  if (!authDate || now - authDate > 3600 || authDate > now + 30) {
+    return null;
+  }
+
+  const dataCheck = [...params.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${key}=${value}`)
+    .join("\n");
+
+  const secret = await hmac(
+    new TextEncoder().encode("WebAppData"),
+    botToken
+  );
+
+  const calculatedHash = hex(await hmac(secret, dataCheck));
+
+  if (calculatedHash.length !== hash.length) return null;
+
+  let mismatch = 0;
+  for (let i = 0; i < hash.length; i++) {
+    mismatch |= calculatedHash.charCodeAt(i) ^ hash.toLowerCase().charCodeAt(i);
+  }
+
+  if (mismatch !== 0) return null;
+
+  try {
+    return JSON.parse(params.get("user") || "null");
+  } catch {
+    return null;
+  }
+}
+
+async function handleRequest(request, env) {
+  const url = new URL(request.url);
+
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      headers: {
+        ...corsHeaders,
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization"
+      }
+    });
+  }
+
+  if (url.pathname === "/api/health") {
+    return response({ ok: true, service: "TON MINER API" });
+  }
+
+  if (!url.pathname.startsWith("/api/")) {
+    return env.ASSETS.fetch(request);
+  }
+
+  if (request.method !== "POST") {
+    return response({ error: "Method not allowed" }, 405);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return response({ error: "Invalid JSON" }, 400);
+  }
+
+  const initData = body.initData;
+  if (!initData || !env.BOT_TOKEN) {
+    return response({ error: "Authentication unavailable" }, 401);
+  }
+
+  const user = await verifyTelegram(initData, env.BOT_TOKEN);
+  if (!user || !user.id) {
+    return response({ error: "Telegram verification failed" }, 401);
+  }
+
+  const id = String(user.id);
+
+  await env.DB.prepare(`
+    INSERT OR IGNORE INTO players
+      (telegram_id, username, first_name)
+    VALUES (?, ?, ?)
+  `).bind(
+    id,
+    user.username || null,
+    user.first_name || "Miner"
+  ).run();
+
+  if (url.pathname === "/api/me") {
+    const player = await env.DB.prepare(`
+      SELECT telegram_id, username, first_name, balance, streak, last_claim
+      FROM players WHERE telegram_id = ?
+    `).bind(id).first();
+
+    return response({ ok: true, player });
+  }
+
+  if (url.pathname === "/api/mine") {
+    const result = await env.DB.prepare(`
+      UPDATE players
+      SET balance = balance + 1
+      WHERE telegram_id = ? AND balance < 1000000000
+    `).bind(id).run();
+
+    if (!result.meta.changes) {
+      return response({ error: "Mining limit reached" }, 429);
+    }
+
+    await env.DB.prepare(`
+      INSERT INTO transactions (telegram_id, type, amount)
+      VALUES (?, 'mine', 1)
+    `).bind(id).run();
+
+    const player = await env.DB.prepare(`
+      SELECT balance FROM players WHERE telegram_id = ?
+    `).bind(id).first();
+
+    return response({ ok: true, balance: player.balance });
+  }
+
+  if (url.pathname === "/api/claim") {
+    const today = new Date().toISOString().slice(0, 10);
+
+    const result = await env.DB.prepare(`
+      UPDATE players
+      SET balance = balance + 100,
+          streak = streak + 1,
+          last_claim = ?
+      WHERE telegram_id = ?
+        AND (last_claim IS NULL OR last_claim < ?)
+    `).bind(today, id, today).run();
+
+    if (!result.meta.changes) {
+      return response({ error: "Already claimed today" }, 409);
+    }
+
+    await env.DB.prepare(`
+      INSERT INTO transactions (telegram_id, type, amount)
+      VALUES (?, 'daily_claim', 100)
+    `).bind(id).run();
+
+    const player = await env.DB.prepare(`
+      SELECT balance, streak FROM players WHERE telegram_id = ?
+    `).bind(id).first();
+
+    return response({ ok: true, player });
+  }
+
+  return response({ error: "API route not found" }, 404);
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await handleRequest(request, env);
+    } catch (error) {
+      console.error("TON MINER API error:", error);
+      return response({ error: "Internal server error" }, 500);
+    }
+  }
+};
+  
