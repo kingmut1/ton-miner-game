@@ -1,0 +1,19 @@
+
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "ton-miner-game",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-09",
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ton-miner-db",
+      "database_id": "3438a377-b9fe-4d52-8e0a-a13d6300fcfc"
+    }
+  ]
+}
