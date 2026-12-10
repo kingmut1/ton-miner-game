@@ -78,6 +78,23 @@ async function verifyTelegram(initData, botToken) {
   }
 }
 
+function verifyBotSecret(request, env) {
+  const auth = request.headers.get("Authorization") || "";
+  const expected = "Bearer " + (env.BOT_API_SECRET || "");
+
+  if (!env.BOT_API_SECRET || auth.length !== expected.length) {
+    return false;
+  }
+
+  let mismatch = 0;
+
+  for (let i = 0; i < auth.length; i++) {
+    mismatch |= auth.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+
+  return mismatch === 0;
+}
+
 async function handleRequest(request, env) {
   const url = new URL(request.url);
 
