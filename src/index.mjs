@@ -110,6 +110,112 @@ async function handleRequest(request, env) {
     return response({ error: "Invalid JSON" }, 400);
   }
 
+  // =====================================
+  // TELEGRAM BOT - CENTRAL BALANCE API
+  // =====================================
+
+  if (url.pathname.startsWith("/api/bot/")) {
+
+    if (!verifyBotSecret(request, env)) {
+      return response({ error: "Unauthorized" }, 401);
+    }
+
+    const telegramId = String(body.telegramId || "");
+
+    if (!/^\d+$/.test(telegramId)) {
+      return response({ error: "Invalid Telegram ID" }, 400);
+    }
+
+    if (url.pathname === "/api/bot/balance") {
+      const player = await env.DB.prepare(`
+        SELECT telegram_id, balance
+        FROM players
+        WHERE telegram_id = ?
+      `).bind(telegramId).first();
+
+      if (!player) {
+        return response({ error: "Player not found" }, 404);
+      }
+
+      return response({
+        ok: true,
+        telegramId: player.telegram_id,
+        balance: player.balance
+      });
+    }
+
+    if (url.pathname === "/api/bot/credit") {
+      const amount = Number(body.amount);
+      const type = String(body.type || "reward");
+      const requestId = String(body.requestId || "");
+
+      if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1000000) {
+        return response({ error: "Invalid reward amount" }, 400);
+      }
+
+      if (!["harvest", "referral", "reward"].includes(type)) {
+        return response({ error: "Invalid transaction type" }, 400);
+      }
+
+      if (!/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) {
+        return response({ error: "Invalid request ID" }, 400);
+      }
+
+      const results = await env.DB.batch([
+        env.DB.prepare(`
+          INSERT OR IGNORE INTO transactions
+            (telegram_id, type, amount, request_id)
+          SELECT ?, ?, ?, ?
+          WHERE EXISTS (
+            SELECT 1 FROM players
+            WHERE telegram_id = ?
+              AND balance <= 1000000000 - ?
+          )
+        `).bind(telegramId, type, amount, requestId, telegramId, amount),
+
+        env.DB.prepare(`
+          UPDATE players
+          SET balance = balance + ?
+          WHERE telegram_id = ?
+            AND changes() = 1
+        `).bind(amount, telegramId)
+      ]);
+
+      const existing = await env.DB.prepare(`
+        SELECT telegram_id, type, amount
+        FROM transactions
+        WHERE request_id = ?
+      `).bind(requestId).first();
+
+      if (existing) {
+        if (
+          existing.telegram_id !== telegramId ||
+          existing.type !== type ||
+          existing.amount !== amount
+        ) {
+          return response({ error: "Request ID already used" }, 409);
+        }
+
+        const player = await env.DB.prepare(`
+          SELECT balance FROM players
+          WHERE telegram_id = ?
+        `).bind(telegramId).first();
+
+        return response({
+          ok: true,
+          balance: player.balance,
+          duplicate: results[0].meta.changes === 0
+        });
+      }
+
+      return response({
+        error: "Player not found or balance limit reached"
+      }, 400);
+    }
+
+    return response({ error: "Unknown bot API route" }, 404);
+  }
+  
   const initData = body.initData;
   if (!initData || !env.BOT_TOKEN) {
     return response({ error: "Authentication unavailable" }, 401);
